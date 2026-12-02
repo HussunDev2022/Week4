@@ -1,23 +1,47 @@
-from datetime import date
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
+from enum import StrEnum
 from typing import Annotated, Any
 
 from pydantic import StringConstraints
-from sqlalchemy import Text
+from sqlalchemy import DateTime, Text
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlmodel import Field, SQLModel
+from sqlmodel import Field, Relationship, SQLModel
 
-ProductName = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=2),
-]
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+class City(SQLModel, table=True):
+    __tablename__ = "cities"
+
+    city_id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(sa_type=Text, unique=True)
+    province: str = Field(sa_type=Text)
 
 
 class Category(SQLModel, table=True):
     __tablename__ = "categories"
 
     category_id: int | None = Field(default=None, primary_key=True)
-    name: str
+    name: str = Field(sa_type=Text, unique=True)
+    img_url: str | None = Field(default=None, sa_type=Text)
+
+
+class Supplier(SQLModel, table=True):
+    __tablename__ = "suppliers"
+
+    supplier_id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(sa_type=Text, unique=True)
+    city_id: int = Field(foreign_key="cities.city_id")
+    phone: str = Field(sa_type=Text)
+
+
+ProductName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=2),
+]
 
 
 class ProductBase(SQLModel):
@@ -58,3 +82,138 @@ class ProductRead(ProductBase):
     product_id: int
     sku: str
     added_on: date
+
+
+class Customer(SQLModel, table=True):
+    __tablename__ = "customers"
+
+    customer_id: int | None = Field(default=None, primary_key=True)
+    full_name: str = Field(sa_type=Text)
+    email: str = Field(sa_type=Text, unique=True)
+    phone: str | None = Field(default=None, sa_type=Text)
+    city_id: int = Field(foreign_key="cities.city_id")
+    referred_by: int | None = Field(
+        default=None, foreign_key="customers.customer_id", ondelete="SET NULL"
+    )
+    signed_up_at: datetime = Field(sa_type=DateTime(timezone=True))
+    is_active: bool = True
+
+
+class Rider(SQLModel, table=True):
+    __tablename__ = "riders"
+
+    rider_id: int | None = Field(default=None, primary_key=True)
+    full_name: str = Field(sa_type=Text)
+    city_id: int = Field(foreign_key="cities.city_id")
+    vehicle: str = Field(sa_type=Text)
+    hired_on: date
+
+
+class DiscountCode(SQLModel, table=True):
+    __tablename__ = "discount_codes"
+
+    code: str = Field(sa_type=Text, primary_key=True)
+    percent_off: int
+    valid_from: date
+    valid_to: date
+
+
+class OrderStatus(StrEnum):
+    pending = "pending"
+    confirmed = "confirmed"
+    out_for_delivery = "out_for_delivery"
+    delivered = "delivered"
+    cancelled = "cancelled"
+
+
+class Order(SQLModel, table=True):
+    __tablename__ = "orders"
+
+    order_id: int | None = Field(default=None, primary_key=True)
+    customer_id: int = Field(foreign_key="customers.customer_id")
+    ordered_at: datetime = Field(
+        default_factory=utc_now, sa_type=DateTime(timezone=True)
+    )
+    status: OrderStatus = Field(default=OrderStatus.pending, sa_type=Text)
+    rider_id: int | None = Field(
+        default=None, foreign_key="riders.rider_id", ondelete="SET NULL"
+    )
+    discount_code: str | None = Field(
+        default=None, sa_type=Text, foreign_key="discount_codes.code"
+    )
+    delivery_fee: Decimal = Field(
+        default=Decimal("0"), max_digits=10, decimal_places=2
+    )
+    delivered_at: datetime | None = Field(
+        default=None, sa_type=DateTime(timezone=True)
+    )
+
+    customer: Customer = Relationship()
+    items: list[OrderItem] = Relationship(back_populates="order")
+
+    @property
+    def customer_name(self) -> str:
+        return self.customer.full_name
+
+    @property
+    def items_total(self) -> Decimal:
+        return sum((item.line_total for item in self.items), Decimal("0"))
+
+
+class OrderItem(SQLModel, table=True):
+    __tablename__ = "order_items"
+
+    order_id: int | None = Field(
+        default=None,
+        foreign_key="orders.order_id",
+        primary_key=True,
+        ondelete="CASCADE",
+    )
+    product_id: int = Field(foreign_key="products.product_id", primary_key=True)
+    quantity: int
+    unit_price: Decimal = Field(max_digits=10, decimal_places=2)
+
+    order: Order = Relationship(back_populates="items")
+    product: Product = Relationship()
+
+    @property
+    def product_name(self) -> str:
+        return self.product.name
+
+    @property
+    def line_total(self) -> Decimal:
+        return self.unit_price * self.quantity
+
+
+class OrderItemRead(SQLModel):
+    product_id: int
+    product_name: str
+    quantity: int
+    unit_price: Decimal
+    line_total: Decimal
+
+
+class OrderRead(SQLModel):
+    order_id: int
+    customer_id: int
+    customer_name: str
+    status: OrderStatus
+    ordered_at: datetime
+    delivered_at: datetime | None
+    delivery_fee: Decimal
+
+
+class OrderDetail(OrderRead):
+    items: list[OrderItemRead]
+    items_total: Decimal
+
+
+class RiderShift(SQLModel, table=True):
+    __tablename__ = "rider_shifts"
+
+    shift_id: int | None = Field(default=None, primary_key=True)
+    rider_id: int = Field(foreign_key="riders.rider_id")
+    shift_date: date
+    starts_at: time
+    ends_at: time
+    notes: str | None = Field(default=None, max_length=200)

@@ -1,0 +1,12 @@
+body{
+  display: flex;
+  gap: 4px;
+}
+p{
+  background-color: blue;
+  padding: 9px;
+}
+
+#p1 {
+  background-color: red;
+}
