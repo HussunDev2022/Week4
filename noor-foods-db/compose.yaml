@@ -1,0 +1,24 @@
+# Starts Postgres 18 with the Noor Foods database.
+# The SQL files in db/ run once, the first time the container starts with an
+# empty volume. To start again from scratch: docker compose down -v
+services:
+  db:
+    image: postgres:18
+    container_name: noor-foods-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: noor_foods
+    ports:
+      - "5433:5432"
+    volumes:
+      - noor-foods-data:/var/lib/postgresql
+      - ./db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d noor_foods"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  noor-foods-data:

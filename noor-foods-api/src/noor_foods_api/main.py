@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 
 from .config import configure_logging, get_settings
-from .routers import categories, orders, products
+from .routers import categories, orders, products, soft_deleted_items
 
 configure_logging(debug=get_settings().debug)
 logger = logging.getLogger(__name__)
@@ -29,6 +29,7 @@ app.add_middleware(
 app.include_router(categories.router)
 app.include_router(products.router)
 app.include_router(orders.router)
+app.include_router(soft_deleted_items.router)
 
 
 @app.middleware("http")

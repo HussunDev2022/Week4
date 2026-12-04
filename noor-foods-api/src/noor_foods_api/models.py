@@ -21,12 +21,30 @@ class City(SQLModel, table=True):
     province: str = Field(sa_type=Text)
 
 
-class Category(SQLModel, table=True):
+CategoryName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=2),
+]
+
+
+class CategoryBase(SQLModel):
+    name: CategoryName = Field(sa_type=Text)
+    img_url: str | None = Field(default=None, sa_type=Text)
+
+
+class Category(CategoryBase, table=True):
     __tablename__ = "categories"
 
     category_id: int | None = Field(default=None, primary_key=True)
-    name: str = Field(sa_type=Text, unique=True)
-    img_url: str | None = Field(default=None, sa_type=Text)
+    name: CategoryName = Field(sa_type=Text, unique=True)
+
+
+class CategoryCreate(CategoryBase):
+    pass
+
+
+class CategoryRead(CategoryBase):
+    category_id: int
 
 
 class Supplier(SQLModel, table=True):
@@ -50,7 +68,6 @@ class ProductBase(SQLModel):
     supplier_id: int = Field(foreign_key="suppliers.supplier_id")
     unit_price: Decimal = Field(max_digits=10, decimal_places=2, gt=0)
     stock_quantity: int = Field(default=0, ge=0)
-    is_discontinued: bool = False
     attributes: dict[str, Any] = Field(default_factory=dict, sa_type=JSONB)
 
 
@@ -74,7 +91,6 @@ class ProductUpdate(SQLModel):
         default=None, max_digits=10, decimal_places=2, gt=0
     )
     stock_quantity: int | None = Field(default=None, ge=0)
-    is_discontinued: bool | None = None
     attributes: dict[str, Any] | None = None
 
 
@@ -149,7 +165,9 @@ class Order(SQLModel, table=True):
     )
 
     customer: Customer = Relationship()
-    items: list[OrderItem] = Relationship(back_populates="order")
+    items: list[OrderItem] = Relationship(
+        back_populates="order", cascade_delete=True
+    )
 
     @property
     def customer_name(self) -> str:
@@ -185,12 +203,37 @@ class OrderItem(SQLModel, table=True):
         return self.unit_price * self.quantity
 
 
+class OrderItemCreate(SQLModel):
+    product_id: int
+    quantity: int = Field(gt=0)
+
+
 class OrderItemRead(SQLModel):
     product_id: int
     product_name: str
     quantity: int
     unit_price: Decimal
     line_total: Decimal
+
+
+class OrderCreate(SQLModel):
+    customer_id: int
+    items: list[OrderItemCreate] = Field(min_length=1)
+    rider_id: int | None = None
+    discount_code: str | None = None
+    delivery_fee: Decimal = Field(
+        default=Decimal("0"), max_digits=10, decimal_places=2, ge=0
+    )
+
+
+class OrderUpdate(SQLModel):
+    status: OrderStatus | None = None
+    rider_id: int | None = None
+    discount_code: str | None = None
+    delivery_fee: Decimal | None = Field(
+        default=None, max_digits=10, decimal_places=2, ge=0
+    )
+    delivered_at: datetime | None = None
 
 
 class OrderRead(SQLModel):
@@ -217,3 +260,23 @@ class RiderShift(SQLModel, table=True):
     starts_at: time
     ends_at: time
     notes: str | None = Field(default=None, max_length=200)
+
+
+class SoftDeletedItem(SQLModel, table=True):
+    __tablename__ = "soft_deleted_items"
+
+    id: int | None = Field(default=None, primary_key=True)
+    entity_type: str = Field(sa_type=Text)
+    entity_id: int
+    data: dict[str, Any] = Field(default_factory=dict, sa_type=JSONB)
+    deleted_at: datetime = Field(
+        default_factory=utc_now, sa_type=DateTime(timezone=True)
+    )
+
+
+class SoftDeletedItemRead(SQLModel):
+    id: int
+    entity_type: str
+    entity_id: int
+    data: dict[str, Any]
+    deleted_at: datetime
